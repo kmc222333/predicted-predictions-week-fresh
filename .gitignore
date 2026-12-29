@@ -1,0 +1,32 @@
+# secrets
+.env
+*.pem
+*.key
+
+# runtime state lives outside the repo (~/.local/state/predicted-predictions-week)
+*.sqlite
+*.sqlite3
+*.sqlite-*
+*.db
+*.db-*
+*.db-wal
+*.db-shm
+*.lock
+.lock
+logs/
+*.log
+*.jsonl
+
+# python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# local-only artifacts (the showcase report under artifacts/showcase is tracked)
+artifacts/local/
+.DS_Store

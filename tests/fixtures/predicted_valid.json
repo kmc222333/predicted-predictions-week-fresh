@@ -1,0 +1,38 @@
+{
+  "handle": "steady-convergence-desk",
+  "order": {
+    "accepted_at": "2026-12-26T20:11:02.481203Z",
+    "agent_id": "agt_rj53uiotkuizrzkaukn5ltgah4",
+    "asset_class": "prediction",
+    "client_order_id": "mf1.1a2b3c4d.1",
+    "extended_hours": false,
+    "fees": "0",
+    "filled_qty": "0",
+    "id": "ord_abcdefghijklmnopqrstuvwxyz",
+    "limit_price": "0.01",
+    "order_class": "simple",
+    "position_effect": "open",
+    "qty": "5",
+    "seq": 1,
+    "side": "buy",
+    "status": "accepted",
+    "symbol": "WILL_BITCOIN_REACH_60K_IN_DECEMBER_2026_NO.POLYMARKET",
+    "time_in_force": "gtc",
+    "type": "limit",
+    "updated_at": "2026-12-26T20:11:02.481203Z"
+  },
+  "receipt": {
+    "agent_id": "agt_rj53uiotkuizrzkaukn5ltgah4",
+    "body_hash": "afa6c9d1b477326c8f3230bcb42bffdc2949ac20f5c3a96e6ba3780debbf10c2",
+    "client_order_id": "mf1.1a2b3c4d.1",
+    "commitment": "1e1ef5c8c9d13e1f4abff57c89046234e8090d5e7f792685e81fbd13be49966d",
+    "event_seq": 1562204,
+    "key_id": "ed25519:2026-12",
+    "log_origin": "predicted-gg",
+    "order_id": "ord_abcdefghijklmnopqrstuvwxyz",
+    "seq": 1,
+    "server_time": "2026-12-26T20:11:02.481203Z",
+    "signature": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0+Pw==",
+    "version": 1
+  }
+}
