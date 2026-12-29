@@ -322,6 +322,7 @@ class ApiClient:
             "side": side,
             "type": order_type,
             "time_in_force": time_in_force,
+            "extended_hours": False,
         }
         for name, value in (("qty", qty), ("notional", notional), ("limit_price", limit_price)):
             if value is None:

@@ -55,6 +55,7 @@ def many_candidates(n, now=NOW, spread="0.005"):
         symbol = f"SYM{i:02d}_NO.POLYMARKET"
         out.append(make_candidate(now, symbol=symbol, slug=f"sym-{i}",
                                   mc=make_mc(symbol=symbol, slug=f"sym-{i}",
+                                             question=f"Will proposal {i} pass in January?",
                                              event_id=f"evt_{i}", now=now),
                                   bid=str(bid), ask=str(bid + D(spread)),
                                   tte_hours=20 + i))
@@ -83,18 +84,18 @@ class TestEngineAPricing(unittest.TestCase):
         self.assertEqual(self.engine.price_for(book, self.mc, "degraded"), D("0.957"))
 
     def test_band_and_net_return_bounds(self):
-        low = make_book("0.918", "0.925", now=NOW)
-        self.assertIsNone(self.engine.price_for(low, self.mc, "maker"), "below 0.920")
-        edge = make_book("0.920", "0.926", now=NOW)
-        self.assertEqual(self.engine.price_for(edge, self.mc, "maker"), D("0.920"))
-        high = make_book("0.988", "0.992", now=NOW)
-        self.assertEqual(self.engine.price_for(high, self.mc, "maker"), D("0.988"))
-        too_high = make_book("0.989", "0.991", now=NOW)
+        low = make_book("0.928", "0.935", now=NOW)
+        self.assertIsNone(self.engine.price_for(low, self.mc, "maker"), "below 0.930")
+        edge = make_book("0.930", "0.936", now=NOW)
+        self.assertEqual(self.engine.price_for(edge, self.mc, "maker"), D("0.930"))
+        high = make_book("0.975", "0.979", now=NOW)
+        self.assertEqual(self.engine.price_for(high, self.mc, "maker"), D("0.975"))
+        too_high = make_book("0.976", "0.979", now=NOW)
         self.assertIsNone(self.engine.price_for(too_high, self.mc, "maker"))
         self.assertIsNone(self.engine.price_for(make_book("0.9995", "0.9996", now=NOW), self.mc, "maker"))
-        strict = self.config.with_(maker_min_net_return=D("0.02"))
-        self.assertIsNone(EngineA(strict).price_for(make_book("0.988", "0.990", now=NOW), self.mc, "maker"),
-                          "1.2% to par is below a 2% hurdle")
+        strict = self.config.with_(maker_min_net_return=D("0.03"))
+        self.assertIsNone(EngineA(strict).price_for(make_book("0.975", "0.979", now=NOW), self.mc, "maker"),
+                          "2.56% to par is below a 3% hurdle")
 
     def test_tick_follows_the_venue_price_increment(self):
         mc = make_mc(now=NOW, instrument={"price_increment": "0.01"})
@@ -159,19 +160,19 @@ class TestEngineAPlan(unittest.TestCase):
         self.config = Config()
         self.engine = EngineA(self.config)
 
-    def test_covers_up_to_18_candidates_with_sized_maker_buys(self):
+    def test_covers_up_to_24_candidates_with_sized_maker_buys(self):
         cands = many_candidates(30)
         plan = self.engine.plan(make_ctx(candidates=cands))
         self.assertEqual(plan.mode, "maker")
-        # Same-cycle planned buys reserve the 5% day-new cap: 10 x $500 max.
-        self.assertEqual(len(plan.orders), 10)
+        # Same-cycle planned buys reserve the 7% day-new cap: 14 x $500 max.
+        self.assertEqual(len(plan.orders), 14)
         first = plan.orders[0]
         self.assertEqual((first.side, first.engine, first.purpose, first.order_type, first.time_in_force),
                          ("buy", "A", "open", "limit", "gtc"))
         self.assertEqual(first.limit_price, D("0.950"))
         self.assertEqual(first.qty, D("526.31"), "floor(500 / 0.95) to 0.01 share")
         self.assertEqual(first.position_effect, "open")
-        self.assertEqual({o.symbol for o in plan.orders}, {c.symbol for c in cands[:10]})
+        self.assertEqual({o.symbol for o in plan.orders}, {c.symbol for c in cands[:14]})
 
     def test_tight_spread_posts_bid_plus_tick(self):
         cands = many_candidates(2, spread="0.002")
@@ -191,15 +192,19 @@ class TestEngineAPlan(unittest.TestCase):
         self.assertEqual(plan.cancels[0].reason, "a_timeout_90m")
         self.assertEqual(plan.orders, [], "nothing re-posted until the cancel is confirmed")
 
-        fresh = a_order(cand.symbol, NOW - timedelta(minutes=2), limit="0.940")
+        fresh = a_order(cand.symbol, NOW - timedelta(minutes=29), limit="0.940")
         plan = self.engine.plan(make_ctx(candidates=[cand], open_orders=[fresh]))
-        self.assertEqual((plan.cancels, plan.orders), ([], []), "too young to churn")
+        self.assertEqual((plan.cancels, plan.orders), ([], []), "too young for 1800s repost interval")
 
-        outbid = a_order(cand.symbol, NOW - timedelta(minutes=6), limit="0.940")
+        one_tick = a_order(cand.symbol, NOW - timedelta(minutes=31), limit="0.949")
+        plan = self.engine.plan(make_ctx(candidates=[cand], open_orders=[one_tick]))
+        self.assertEqual(plan.cancels, [], "1-tick gap below 2-tick threshold must not reprice")
+
+        outbid = a_order(cand.symbol, NOW - timedelta(minutes=31), limit="0.948")
         plan = self.engine.plan(make_ctx(candidates=[cand], open_orders=[outbid]))
         self.assertEqual(plan.cancels[0].reason, "a_outbid_reprice")
 
-        at_bid = a_order(cand.symbol, NOW - timedelta(minutes=6), limit="0.950")
+        at_bid = a_order(cand.symbol, NOW - timedelta(minutes=31), limit="0.950")
         plan = self.engine.plan(make_ctx(candidates=[cand], open_orders=[at_bid]))
         self.assertEqual(plan.cancels, [])
 
@@ -211,11 +216,11 @@ class TestEngineAPlan(unittest.TestCase):
         plan = self.engine.plan(ctx)
         self.assertEqual([o.symbol for o in plan.orders], [cands[2].symbol, cands[3].symbol])
 
-        spent = RiskSnapshot.fresh(EQ, new_exposure_today=D("4890"))
+        spent = RiskSnapshot.fresh(EQ, new_exposure_today=D("6890"))
         plan = self.engine.plan(make_ctx(candidates=cands, blacklist={cands[0].symbol}, snap=spent))
         self.assertEqual([o.qty for o in plan.orders], [D("115.66")],
                          "110 dollars of day capacity is reserved by the first planned buy")
-        blocked = RiskSnapshot.fresh(EQ, new_exposure_today=D("4999"))
+        blocked = RiskSnapshot.fresh(EQ, new_exposure_today=D("6999"))
         plan = self.engine.plan(make_ctx(candidates=cands, blacklist={cands[0].symbol}, snap=blocked))
         self.assertEqual(plan.orders, [], "one dollar of day capacity buys nothing")
 

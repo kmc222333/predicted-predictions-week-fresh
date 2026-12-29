@@ -241,6 +241,22 @@ _SUBJECTIVE = re.compile(
     r"likes? on|retweets?|followers|top[- ]grossing|highest[- ]grossing|judged|fan vote|power ranking)\b"
 )
 
+_CLUSTER_PATTERNS: list[tuple[str, re.Pattern]] = [
+    ("geo:cuba", re.compile(r"(?<![a-z0-9])(cuban?|castro|d[ií]?az[- ]canel)(?![a-z0-9])")),
+    ("geo:mideast", re.compile(r"(?<![a-z0-9])(iran(?:ian)?|israeli?|gaza|houthis?|syrian?)(?![a-z0-9])")),
+    ("geo:ukraine", re.compile(r"(?<![a-z0-9])(russian?|ukrain(?:e|ian)|putin)(?![a-z0-9])")),
+    ("macro:fed", re.compile(r"(?<![a-z0-9])(fed|fomc|rates?)(?![a-z0-9])")),
+    ("ai:model", re.compile(r"(?<![a-z0-9])best\s+ai\s+model(?![a-z0-9])")),
+]
+
+
+def _topic_cluster(text: str) -> str | None:
+    norm = text.replace("_", " ")
+    for cluster_key, pattern in _CLUSTER_PATTERNS:
+        if pattern.search(norm):
+            return cluster_key
+    return None
+
 
 def parse_strike(text: str) -> Decimal | None:
     """First monetary threshold in ``text``: ``$60,000``, ``$52.5k``, ``100k``, ``1.5m``."""
@@ -307,4 +323,7 @@ def classify(question: str, gamma: dict | None, event_key: str) -> Topic:
                      touch_up=touch_up, ladder_key=ladder)
     if _SPORTS_TOKENS.search(text):
         return Topic(TOPIC_SPORTS_FUTURES, f"sports:{series or event_key}")
+    cluster = _topic_cluster(text)
+    if cluster is not None:
+        return Topic(TOPIC_GENERIC, cluster)
     return Topic(TOPIC_GENERIC, f"event:{event_key}")

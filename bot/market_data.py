@@ -104,6 +104,21 @@ class Book:
         ladder = self.best_first(side)
         return sum((l.size for l in ladder[:levels]), D(0))
 
+    def band_depth(self, side: str, width: Decimal = Decimal("0.010")) -> Decimal:
+        """Total size within ``width`` (default 1 cent) of the touch on ``side``."""
+        span = D(width)
+        if side in ("buy", "ask"):
+            best = self.best_ask
+            if best is None:
+                return D(0)
+            ceiling = best + span
+            return sum((l.size for l in self.asks if best <= l.price <= ceiling), D(0))
+        best = self.best_bid
+        if best is None:
+            return D(0)
+        floor = best - span
+        return sum((l.size for l in self.bids if floor <= l.price <= best), D(0))
+
     def depth_walk(self, side: str, qty: Decimal) -> WalkResult:
         """Walk the ladder for ``qty`` shares.  side='buy' consumes asks, 'sell' consumes bids."""
         ladder = self.best_first(side)

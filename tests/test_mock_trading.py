@@ -164,6 +164,36 @@ class TestTier3Flatten(E2EBase):
         self.assertEqual([i.side for i in intents], ["sell"])
 
 
+class TestR3MakerExit(E2EBase):
+    def _intent_for(self, bid, *, tick="0.001", tte_hours=48):
+        clock = SimClock(parse_iso("2026-12-28T10:00:00Z"))
+        venue, transport, runner = self.build(clock, state_name=f"state-r3-{bid}-{tick}")
+        now = clock.now()
+        symbol = "PINNED_NO.POLYMARKET"
+        runner.books = {symbol: make_book(bid, str(min(D("0.999"), D(bid) + D(tick))), tick=tick, now=now,
+                                          bid_sizes=("5000", "4000", "3000"))}
+        runner.contracts = {symbol: type("MC", (), {
+            "symbol": symbol,
+            "instrument": {"resolution_status": "open", "price_increment": tick},
+            "gamma": {"endDate": (now + timedelta(hours=tte_hours)).strftime("%Y-%m-%dT%H:%M:%SZ")},
+            "topic": None,
+        })()}
+        runner.venue_qty = {symbol: "500"}
+        pos = PositionView(symbol=symbol, qty=D("500"), avg_cost=D("0.96"), baseline_price=D("0.96"),
+                           max_mark=D(bid), mark=D(bid))
+        ctx = type("Ctx", (), {"open_orders": []})()
+        return runner._exit_intents(now, "TRADING", RiskDecision(level=0), {symbol: pos}, ctx)
+
+    def test_r3_lock_posts_maker_at_max_bid_plus_tick_or_0996(self):
+        intents = self._intent_for("0.995")
+        self.assertEqual([(i.side, i.qty, i.limit_price, i.order_type) for i in intents],
+                         [("sell", D("500"), D("0.996"), "limit")])
+        intents_high = self._intent_for("0.997")
+        self.assertEqual(intents_high[0].limit_price, D("0.998"))
+        intents_cap = self._intent_for("0.999")
+        self.assertEqual(intents_cap[0].limit_price, D("0.999"))
+
+
 class TestRestart(E2EBase):
     def test_crash_between_prepare_and_post_then_restart(self):
         clock = SimClock(parse_iso("2026-12-27T02:00:00Z"))
@@ -349,8 +379,8 @@ class TestCrashDay(E2EBase):
         self.assertEqual(later, [], "no regular entry after the halt")
         total_exposure_seen = max((D(row[0]) for row in runner.store.conn.execute(
             "SELECT exposure FROM cycle_log WHERE exposure IS NOT NULL")), default=D(0))
-        self.assertLessEqual(total_exposure_seen, D("100000") * D("0.10") * D("1.01"), "never above the 10% cap")
-        self.assertGreaterEqual(total_exposure_seen, D("4900"), "the book was loaded to the 5% day cap")
+        self.assertLessEqual(total_exposure_seen, D("100000") * D("0.14") * D("1.01"), "never above the 14% cap")
+        self.assertGreaterEqual(total_exposure_seen, D("6800"), "the book was loaded to the 7% day cap")
         final = venue.window(WINDOW_START, WINDOW_END)
         self.assertEqual(final["gates"]["liquidations"], 0)
         self.assertEqual(final["gates"]["out_of_class_fills"], 0)

@@ -40,11 +40,11 @@ from bot.clock import (FLATTEN, FLATTEN_RETRY, HALTED, PRE_WINDOW, TRADING, Cloc
 from bot.config import Config, WINDOW_END, WINDOW_START
 from bot.crypto_signal import CryptoSignalClient, log_distance_z
 from bot.engines import (CancelIntent, EngineA, EngineB, EngineC, EngineContext, OrderIntent, Plan, min_qty,
-                        qty_increment)
+                        qty_increment, tick_for)
 from bot.http import ReadOnlyTransport, Transport, UrllibTransport
 from bot.mapping import TOPIC_CRYPTO_PRICE, MappedContract, level1, level2, level3
 from bot.market_data import Book, MarketDataClient
-from bot.num import D, ZERO, fmt
+from bot.num import D, ZERO, ceil_step, fmt
 from bot.risk import BREAKER_REDUCE_ONLY, PositionView, RiskManager, RiskSnapshot
 from bot.selection import Candidate, enrich, gamma_end_date, rank, run_gates, target_quantity
 from bot.state_store import (KV_FILLS_CURSOR, KV_PEAK_EQUITY, KV_PERMANENT_STOP, KV_REALIZED_CUM, KV_TIER3_COUNT,
@@ -616,7 +616,12 @@ class Runner:
                 self.store.blacklist_add(symbol, signal.rule, until, iso(now))
             qty = D(self.venue_qty.get(symbol) or fmt(pos.qty))
             limit = None
-            if book is not None:
+            if signal.rule == ex.R3_LOCK:
+                tick = tick_for(book if book is not None else Book(token_id=""), mc)
+                ref_bid = book.best_bid if (book is not None and book.best_bid is not None) else mark
+                target = max(ref_bid + tick, D("0.996")) if ref_bid is not None else D("0.996")
+                limit = min(ceil_step(target, tick), D("1") - tick)
+            elif book is not None:
                 limit = book.price_for_fill("sell", qty) if book.is_valid(now, self.config.book_max_age) else None
                 if limit is None and book.best_bid is not None:
                     limit = book.best_bid

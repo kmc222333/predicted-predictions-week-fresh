@@ -70,8 +70,10 @@ class TestSelectionGates(unittest.TestCase):
     def test_gate_3_book(self):
         self.assertEqual(self._code(make_candidate(NOW, bid="0.950", ask="0.963")), "G3_SPREAD")
         self.assertEqual(self._code(make_candidate(NOW, bid="0.950", ask="0.957")), "G3_SPREAD_HIGH_PROB")
-        self.assertEqual(self._code(make_candidate(NOW, bid="0.919", ask="0.921")), "G3_OUT_OF_BAND")
-        self.assertEqual(self._code(make_candidate(NOW, bid="0.989", ask="0.990")), "G3_OUT_OF_BAND")
+        self.assertEqual(self._code(make_candidate(NOW, bid="0.929", ask="0.931")), "G3_OUT_OF_BAND")
+        self.assertEqual(self._code(make_candidate(NOW, bid="0.976", ask="0.978")), "G3_OUT_OF_BAND")
+        self.assertIsNone(self._code(make_candidate(NOW, bid="0.930", ask="0.936")))
+        self.assertIsNone(self._code(make_candidate(NOW, bid="0.975", ask="0.979")))
         self.assertIsNone(self._code(make_candidate(NOW, bid="0.950", ask="0.956")))
         stale = make_candidate(NOW)
         stale.book.timestamp_ms -= 91_000
@@ -84,10 +86,23 @@ class TestSelectionGates(unittest.TestCase):
         self.assertEqual(self._code(crossed), "G3_BOOK_INVALID")
 
     def test_gate_4_exit_depth_needs_three_times_the_position(self):
-        # top-3 bid depth is 2000 + 1500 + 1000 = 4500 shares
-        self.assertIsNone(self._code(make_candidate(NOW, target_qty="1500")), "exactly 3x is enough")
-        self.assertEqual(self._code(make_candidate(NOW, target_qty="1500.01")), "G4_EXIT_DEPTH")
+        # default make_book has bids 0.955..0.952: all 4 levels (2000+1500+1000+800 = 5300) are within 1c
+        self.assertIsNone(self._code(make_candidate(NOW, target_qty="1766.66")), "exactly within 3x 1c band")
+        self.assertEqual(self._code(make_candidate(NOW, target_qty="1766.67")), "G4_EXIT_DEPTH")
         self.assertEqual(self._code(make_candidate(NOW, target_qty="0")), "G4_EXIT_DEPTH")
+        # Fine 0.001-tick ladder: top-3 is only 300 (< 3x500), but 1-cent band [0.945, 0.955] has 1600 (>= 3x500).
+        fine_bids = [Level(D("0.944"), D("5000"))] + [Level(D("0.945") + D("0.001") * i, D("100")) for i in range(11)]
+        fine_bids[-1] = Level(D("0.955"), D("100"))
+        fine_bids[-2] = Level(D("0.954"), D("100"))
+        fine_bids[-3] = Level(D("0.953"), D("100"))
+        fine_bids[1] = Level(D("0.945"), D("600"))
+        fine_book = Book(token_id="t", bids=fine_bids, asks=[Level(D("0.958"), D("1000"))],
+                         timestamp_ms=int(NOW.timestamp() * 1000), received_at=NOW, tick_size=D("0.001"))
+        self.assertEqual(fine_book.top_depth("bid", 3), D("300"))
+        self.assertEqual(fine_book.band_depth("bid", D("0.010")), D("1600"))
+        self.assertIsNone(self._code(make_candidate(NOW, book=fine_book, target_qty="500")))
+        # Depth strictly outside the 1-cent band (0.944) must NOT count.
+        self.assertEqual(self._code(make_candidate(NOW, book=fine_book, target_qty="534")), "G4_EXIT_DEPTH")
 
     def test_gate_5_exclusions(self):
         black = make_candidate(NOW)
@@ -100,10 +115,12 @@ class TestSelectionGates(unittest.TestCase):
         subjective = make_candidate(NOW, mc=make_mc(question="Will the Chair say 'recission' in the speech?",
                                                     symbol="CHAIR_SAYS_X_NO.POLYMARKET", now=NOW))
         self.assertEqual(self._code(subjective), "G5_SUBJECTIVE")
-        cliff = make_candidate(NOW, tte_hours=2, bid="0.980", ask="0.984")
+        cliff = make_candidate(NOW, tte_hours=2, bid="0.970", ask="0.974")
         self.assertEqual(self._code(cliff), "G5_EXPIRY_CLIFF")
         near_but_pinned = make_candidate(NOW, tte_hours=2, bid="0.985", ask="0.986")
-        self.assertIsNone(self._code(near_but_pinned))
+        self.assertEqual(self._code(near_but_pinned), "G3_OUT_OF_BAND")
+        near_but_pinned_in_band = make_candidate(NOW, tte_hours=2, bid="0.975", ask="0.976")
+        self.assertEqual(self._code(near_but_pinned_in_band), "G5_EXPIRY_CLIFF")
         season = make_candidate(NOW, mc=make_mc(question="Will Manchester United win the 2026-27 EPL Championship?",
                                                 symbol="MANCHESTER_UNITED_EPL_NO.POLYMARKET", now=NOW))
         self.assertEqual(season.mc.topic.kind, "sports_futures")
@@ -130,8 +147,12 @@ class TestSelectionGates(unittest.TestCase):
         self.assertEqual(pinned.mc.cluster_key, "crypto:BTC")
         self.assertEqual(self._code(crypto(-4.0, tte_hours=0.1)), "G5_EXPIRY_CLIFF", "the cliff rule fires first")
         near_expiry_pinned = crypto(-4.0, tte_hours=0.1)
-        near_expiry_pinned.book = make_book("0.985", "0.986", now=NOW)
+        near_expiry_pinned.book = make_book("0.975", "0.976", now=NOW)
+        self.assertEqual(self._code(near_expiry_pinned), "G5_EXPIRY_CLIFF")
+        # Relaxed cliff_bid still hits crypto minimum TTE guard in G6.
+        self.config = self.config.with_(cliff_bid=D("0.975"))
         self.assertEqual(self._code(near_expiry_pinned), "G6_CRYPTO_TTE")
+        self.config = Config()
 
     def test_ranking_prefers_nearest_expiry_then_tightest_spread(self):
         far = make_candidate(NOW, symbol="FAR_NO.POLYMARKET", slug="far", tte_hours=120, bid="0.95", ask="0.951")
@@ -159,7 +180,7 @@ class TestRisk(unittest.TestCase):
     def test_limits_scale_after_one_tier3(self):
         std, after = self.rm.limits_for(0), self.rm.limits_for(1)
         self.assertEqual((std.per_contract, std.per_event, std.per_cluster, std.total, std.per_day_new),
-                         (D("0.005"), D("0.005"), D("0.007"), D("0.10"), D("0.05")))
+                         (D("0.005"), D("0.005"), D("0.010"), D("0.14"), D("0.07")))
         self.assertEqual((after.per_contract, after.total), (D("0.003"), D("0.05")))
 
     def test_max_notional_picks_the_binding_cap(self):
@@ -172,10 +193,10 @@ class TestRisk(unittest.TestCase):
                          "400 shares @ 0.955 = 382 used of the 500 event cap")
         same_cluster = [make_position("C", qty="650", event_key="e2", cluster_key="c")]
         self.assertEqual(self.rm.max_notional(self.snap, same_cluster, symbol="A", event_key="e", cluster_key="c")[0],
-                         D("79.25"), "650 shares @ 0.955 = 620.75 used of the 700 cluster cap")
-        total = [make_position(f"S{i}", qty="1100", event_key=f"e{i}", cluster_key=f"c{i}") for i in range(12)]
+                         D("379.25"), "650 shares @ 0.955 = 620.75 used of the 1000 cluster cap")
+        total = [make_position(f"S{i}", qty="1100", event_key=f"e{i}", cluster_key=f"c{i}") for i in range(14)]
         self.assertEqual(self.rm.max_notional(self.snap, total, symbol="A", event_key="e", cluster_key="c")[1], "total")
-        day = RiskSnapshot.fresh(EQ, new_exposure_today=D("4995"))
+        day = RiskSnapshot.fresh(EQ, new_exposure_today=D("6995"))
         self.assertEqual(self.rm.max_notional(day, [], symbol="A", event_key="e", cluster_key="c"), (D("5"), "day"))
         self.assertEqual(self.rm.max_notional(day, [], symbol="A", event_key="e", cluster_key="c", skip_day_cap=True), (D("500"), "contract"))
         halved = self.rm.max_notional(self.snap, [], symbol="A", event_key="e", cluster_key="c", size_multiplier=D("0.5"))
@@ -189,8 +210,8 @@ class TestRisk(unittest.TestCase):
         allowed, binding = self.rm.max_notional(self.snap, [], symbol="A", event_key="e",
                                                 cluster_key="c", open_orders=resting)
         self.assertEqual(allowed, D("120"), "400 resting @0.95 = 380 of the 500 contract cap")
-        # Day cap: 4700 filled today + 380 resting today leaves 5000-5080 < 0.
-        snap = RiskSnapshot.fresh(EQ, new_exposure_today=D("4700"))
+        # Day cap: 6700 filled today + 380 resting today leaves 7000-7080 < 0.
+        snap = RiskSnapshot.fresh(EQ, new_exposure_today=D("6700"))
         allowed, binding = self.rm.max_notional(snap, [], symbol="B", event_key="e2",
                                                 cluster_key="c2", open_orders=resting)
         self.assertEqual((allowed, binding), (D("0"), "day"))
@@ -324,7 +345,9 @@ class TestExits(unittest.TestCase):
         thin = Book(token_id="t", bids=[Level(D("0.95"), D("100"))], asks=[Level(D("0.96"), D("100"))],
                     timestamp_ms=int(NOW.timestamp() * 1000), received_at=NOW)
         big = make_position(qty="500", mark="0.95", max_mark="0.95")
-        self.assertEqual(ex.evaluate(big, thin, NOW, self.config, tte_seconds=48 * 3600).rule, ex.R2_DEPTH)
+        self.assertNotIn("R2_DEPTH", ex.PROTECTIVE)
+        self.assertIsNone(ex.evaluate(big, thin, NOW, self.config, tte_seconds=48 * 3600),
+                          "R2_DEPTH taker exit removed: thin bid book must not force-sell")
         deep = make_book("0.95", "0.96", now=NOW, bid_sizes=("2000", "1500", "1000"))
         self.assertIsNone(ex.evaluate(big, deep, NOW, self.config, tte_seconds=48 * 3600))
 

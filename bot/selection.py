@@ -4,7 +4,7 @@ G1  status      active / open / not disputed, tradable, accepting orders, expiry
 G2  liquidity   Gamma liquidity >= 50,000 USD and 24h volume >= 30,000 USD
 G3  book        CLOB book valid and <= 90s old, spread <= 0.012 (<= 0.006 when high
                 probability), best bid inside the maker band
-G4  exit depth  top-3 bid depth >= 3x the intended position
+G4  exit depth  1-cent bid band depth [best_bid - 0.010, best_bid] >= 3x the intended position
 G5  exclusion   no live sports, no subjective-resolution markets, no expiry cliff,
                 nothing blacklisted
 G6  stability   24h price change <= 0.025; crypto price-level contracts need
@@ -165,7 +165,7 @@ def run_gates(c: Candidate, config: Config) -> GateReport:
         return GateReport.fail(3, "G3_OUT_OF_BAND")
 
     # G4 exit depth ---------------------------------------------------------
-    if c.target_qty <= 0 or book.top_depth("bid", 3) < config.entry_depth_multiple * c.target_qty:
+    if c.target_qty <= 0 or book.band_depth("bid", D("0.010")) < config.entry_depth_multiple * c.target_qty:
         return GateReport.fail(4, "G4_EXIT_DEPTH")
 
     # G5 exclusions ---------------------------------------------------------

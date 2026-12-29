@@ -106,14 +106,14 @@ class Config:
     )
     crypto_vol_default_floor: float = 1.00
     # engine A (maker convergence)
-    band_low: Decimal = Decimal("0.920")
-    band_high: Decimal = Decimal("0.988")
-    maker_min_net_return: Decimal = Decimal("0.004")
+    band_low: Decimal = Decimal("0.930")
+    band_high: Decimal = Decimal("0.975")
+    maker_min_net_return: Decimal = Decimal("0.020")
     tight_spread: Decimal = Decimal("0.003")
     min_candidates: int = 15
-    max_candidates: int = 18
+    max_candidates: int = 24
     order_timeout: float = 90 * 60.0
-    repost_min_interval: float = 300.0
+    repost_min_interval: float = 1800.0
     aggressive_ticks: int = 2
     fill_rate_window_short: float = 2 * 3600.0
     fill_rate_window_long: float = 4 * 3600.0
@@ -134,9 +134,9 @@ class Config:
     # position limits, as a fraction of equity, sized by total loss
     limit_per_contract: Decimal = Decimal("0.005")
     limit_per_event: Decimal = Decimal("0.005")
-    limit_per_cluster: Decimal = Decimal("0.007")
-    limit_total: Decimal = Decimal("0.10")
-    limit_per_day_new: Decimal = Decimal("0.05")
+    limit_per_cluster: Decimal = Decimal("0.010")
+    limit_total: Decimal = Decimal("0.14")
+    limit_per_day_new: Decimal = Decimal("0.07")
     after_tier3_total: Decimal = Decimal("0.05")
     after_tier3_contract: Decimal = Decimal("0.003")
     # circuit breakers (fraction of day-open equity)

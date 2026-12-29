@@ -95,8 +95,9 @@ class TestOrderContract(ApiClientTestBase):
         self.assertEqual(outcome.client_order_id, "mf1.1a2b3c4d.1")
         body = seen["rec"].json()
         self.assertEqual(body, {
-            "asset_class": "prediction", "client_order_id": "mf1.1a2b3c4d.1", "limit_price": "0.95",
-            "qty": "100", "side": "buy", "symbol": SYMBOL, "time_in_force": "gtc", "type": "limit",
+            "asset_class": "prediction", "client_order_id": "mf1.1a2b3c4d.1", "extended_hours": False,
+            "limit_price": "0.95", "qty": "100", "side": "buy", "symbol": SYMBOL, "time_in_force": "gtc",
+            "type": "limit",
         })
         self.assertNotIn("timestamp", json.dumps(body).lower())
         self.assertEqual(seen["rec"].body.decode(), ac.canonical_json(body))
@@ -126,6 +127,7 @@ class TestOrderContract(ApiClientTestBase):
         self.assertEqual(body["notional"], "40")
         self.assertNotIn("qty", body)
         self.assertNotIn("limit_price", body)
+        self.assertEqual(body["extended_hours"], False)
         self.assertEqual(body["position_effect"], "close")
 
 

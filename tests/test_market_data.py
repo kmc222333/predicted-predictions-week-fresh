@@ -101,6 +101,20 @@ class TestBook(unittest.TestCase):
         self.assertEqual(self.book.top_depth("bid", 10), Decimal("360"))
         self.assertEqual(self.book.top_depth("ask", 2), Decimal("105"))
 
+    def test_band_depth_counts_levels_within_one_cent_of_touch(self):
+        # best_bid = 0.954: 1-cent band is [0.944, 0.954] -> 150 + 200 = 350 (0.900 excluded)
+        self.assertEqual(self.book.band_depth("bid", D("0.010")), Decimal("350"))
+        self.assertEqual(self.book.band_depth("bid"), Decimal("350"))
+        # best_ask = 0.959: 1-cent band is [0.959, 0.969] -> 25 + 80 = 105 (0.970 excluded)
+        self.assertEqual(self.book.band_depth("ask", D("0.010")), Decimal("105"))
+        # Fine 0.001-tick ladder with 12 levels inside [0.944, 0.954] and 1 outside at 0.943.
+        fine_bids = [Level(D("0.943"), D("9999"))] + [Level(D("0.944") + D("0.001") * i, D("100")) for i in range(11)]
+        fine = Book(token_id="fine", bids=fine_bids, asks=[Level(D("0.955"), D("100"))])
+        self.assertEqual(fine.top_depth("bid", 3), Decimal("300"))
+        self.assertEqual(fine.band_depth("bid", D("0.010")), Decimal("1100"))
+        self.assertEqual(Book(token_id="empty").band_depth("bid"), Decimal("0"))
+        self.assertEqual(Book(token_id="empty").band_depth("ask"), Decimal("0"))
+
     def test_depth_walk_buy_and_sell(self):
         walk = self.book.depth_walk("buy", D("100"))
         self.assertEqual(walk.filled, Decimal("100"))
@@ -344,6 +358,31 @@ class TestMapping(unittest.TestCase):
         for question, gamma, kind in cases:
             with self.subTest(question=question):
                 self.assertEqual(mp.classify(question, gamma, generic_key).kind, kind)
+
+    def test_keyword_topic_clusters(self):
+        cases = [
+            ("Cuban regime falls in 2026?", "geo:cuba"),
+            ("Will the US invade Cuba in 2026?", "geo:cuba"),
+            ("Ex-Cuba leader Raul Castro in US custody?", "geo:cuba"),
+            ("Cuba leader Miguel Diaz-Canel in US custody by December 31?", "geo:cuba"),
+            ("MIGUEL_DAZ_CANEL_OUT_AS_LEADER_OF_CUBA_BY_2027_NO.POLYMARKET", "geo:cuba"),
+            ("Israel x Iran ceasefire continues through Dec 31?", "geo:mideast"),
+            ("Ceasefire in Gaza before January?", "geo:mideast"),
+            ("Houthis capture Taiz city by December 31?", "geo:mideast"),
+            ("Syria transition agreement signed?", "geo:mideast"),
+            ("Russia x Ukraine ceasefire by December 31?", "geo:ukraine"),
+            ("Putin out before 2027?", "geo:ukraine"),
+            ("Will the Fed hold rates in January?", "macro:fed"),
+            ("FOMC decision in January 2027?", "macro:fed"),
+            ("Interest rate cut before Q2?", "macro:fed"),
+            ("Will Google have the best AI model at the end of 2026?", "ai:model"),
+            ("Will Sheikh Hasina return to Bangladesh by December 31?", "event:evt_other"),
+            ("Will corporate earnings beat expectations?", "event:evt_other"),
+        ]
+        for question, expected_cluster in cases:
+            with self.subTest(question=question):
+                topic = mp.classify(question, None, "evt_other")
+                self.assertEqual(topic.cluster_key, expected_cluster)
 
     def test_sports_gamma_marker_and_series(self):
         gamma = {**GAMMA_BTC, "sportsMarketType": '{"sportName":"Soccer"}',

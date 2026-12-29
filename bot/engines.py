@@ -280,7 +280,9 @@ class EngineA:
                 if age >= cfg.order_timeout:
                     plan.cancels.append(CancelIntent(existing["client_order_id"], existing.get("order_id"),
                                                     "a_timeout_90m"))
-                elif price is not None and current < price and age >= cfg.repost_min_interval:
+                elif (price is not None
+                      and price - current >= 2 * tick_for(book, mc)
+                      and age >= cfg.repost_min_interval):
                     plan.cancels.append(CancelIntent(existing["client_order_id"], existing.get("order_id"),
                                                     "a_outbid_reprice"))
                 continue
